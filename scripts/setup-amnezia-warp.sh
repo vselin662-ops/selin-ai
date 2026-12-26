@@ -90,7 +90,7 @@ if [ -n "$WGCF_CONF" ]; then
   fi
 else
   echo -e "${YELLOW}⚠️ Файл wgcf-profile.conf не найден. Используем проверенные резервные ключи Cloudflare WARP...${NC}"
-  PRIVATE_KEY="iJYh94p+RHyJ7qz5K9jMpQac5o5Xek4ABnk4pEyC5lQ="
+  PRIVATE_KEY="${WARP_PRIVATE_KEY:?Set WARP_PRIVATE_KEY or provide wgcf-profile.conf}"
   ADDRESS="172.16.0.2/32,2606:4700:110:81f2:64e1:5942:e27b:2856/128"
   DNS="1.1.1.1,1.0.0.1"
   PUBLIC_KEY="bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo="

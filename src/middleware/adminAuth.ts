@@ -15,7 +15,16 @@ function safeCompare(a: string, b: string): boolean {
 
 export function adminLoginHandler(req: Request, res: Response) {
   try {
-    const secret = process.env.JWT_SECRET || "selin-admin-token-secret-key";
+    const password = process.env.ADMIN_PASSWORD;
+    const secret = process.env.JWT_SECRET;
+    if (!password || !secret) {
+      return res.status(503).json({ error: "Admin login disabled", message: "Задайте ADMIN_PASSWORD на сервере" });
+    }
+    const provided = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!safeCompare(provided, password)) {
+      logger.warn("Admin login rejected");
+      return res.status(401).json({ error: "Unauthorized", message: "Неверный пароль" });
+    }
     const token = jwt.sign({ role: "admin" }, secret, { expiresIn: "30d", issuer: "selin-ai" });
     logger.info("Admin access granted");
     return res.json({ success: true, token, message: "Admin access granted" });
@@ -26,9 +35,6 @@ export function adminLoginHandler(req: Request, res: Response) {
   }
 }
 
-/**
- * Валидация JWT-токена администратора на защищённых эндпоинтах
- */
 export function adminGuard(req: Request, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -40,7 +46,11 @@ export function adminGuard(req: Request, res: Response, next: NextFunction): voi
   }
 
   const token = authHeader.split(" ")[1];
-  const secret = process.env.JWT_SECRET || "selin-admin-token-secret-key";
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    res.status(503).json({ error: "Server authentication misconfigured" });
+    return;
+  }
 
   try {
     const decoded = jwt.verify(token, secret) as { role?: string };

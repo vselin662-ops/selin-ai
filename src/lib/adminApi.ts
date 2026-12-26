@@ -1,19 +1,33 @@
+let pendingLogin: Promise<string | null> | null = null;
+
+export function requestAdminToken(): Promise<string | null> {
+  pendingLogin ??= (async () => {
+    try {
+      const password = window.prompt('Пароль администратора');
+      if (!password) return null;
+      const response = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = await response.json();
+      if (!data.token) return null;
+      localStorage.setItem('selin_admin_token', data.token);
+      return data.token as string;
+    } catch (error) {
+      console.warn('Admin login failed', error);
+      return null;
+    } finally {
+      pendingLogin = null;
+    }
+  })();
+  return pendingLogin;
+}
+
 export async function adminApi(url: string, options: RequestInit = {}): Promise<any> {
   let token = localStorage.getItem('selin_admin_token');
   
-  const performLogin = async () => {
-    try {
-      const loginRes = await fetch('/api/admin/login', { method: 'POST' });
-      const loginData = await loginRes.json();
-      if (loginData.token) {
-        localStorage.setItem('selin_admin_token', loginData.token);
-        return loginData.token;
-      }
-    } catch (e) {
-      console.warn('Auto-login failed', e);
-    }
-    return null;
-  };
+  const performLogin = requestAdminToken;
 
   if (!token) {
     token = await performLogin();
@@ -29,9 +43,7 @@ export async function adminApi(url: string, options: RequestInit = {}): Promise<
 
   try {
     let response = await sendRequest(token);
-    
-    // Если получили 401, пробуем обновить токен один раз
-    if (response.status === 401) {
+    if (token && (response.status === 401 || response.status === 403)) {
       console.log('🔄 Token expired, retrying login...');
       token = await performLogin();
       response = await sendRequest(token);

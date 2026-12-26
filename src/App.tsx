@@ -151,32 +151,12 @@ export default function App() {
 
   const [isAdminAuthorized] = useState<boolean>(true);
 
-  useEffect(() => {
-    // Admin password removed: auto-provision admin token
-    if (!localStorage.getItem('selin_admin_token')) {
-      fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
-      })
-        .then((res) => res.json())
-        .then((data) => {
-          if (data?.token) {
-            localStorage.setItem('selin_admin_token', data.token);
-          }
-        })
-        .catch(() => {
-          localStorage.setItem('selin_admin_token', 'admin-direct-access');
-        });
-    }
-  }, []);
-
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const currentUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 
   // Load server config on startup
   useEffect(() => {
-    adminApi('/api/get-config')
+    fetch('/api/get-config')
       .then((res) => res.json())
       .then((data) => {
         if (data?.config) {

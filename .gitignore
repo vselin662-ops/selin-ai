@@ -56,3 +56,5 @@ temp/
 # AI Studio internal
 assets/.aistudio/
 metadata.json
+wgcf-account.toml
+wgcf-profile.conf

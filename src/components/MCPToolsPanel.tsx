@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { GlassPanel } from './GlassPanel';
 import { NeonButton } from './NeonButton';
 import { Cpu, CheckCircle2, Play, Search, Send, Calendar, Phone, ShieldCheck, Zap, RefreshCw } from 'lucide-react';
+import { adminApi } from '../lib/adminApi';
 
 interface MCPTool {
   name: string;
@@ -27,7 +28,7 @@ export const MCPToolsPanel: React.FC = () => {
   const fetchTools = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/mcp/tools');
+      const res = await adminApi('/api/mcp/tools');
       if (res.ok) {
         const data = await res.json();
         if (data.tools && Array.isArray(data.tools) && data.tools.length > 0) {
@@ -74,7 +75,7 @@ export const MCPToolsPanel: React.FC = () => {
         return;
       }
 
-      const res = await fetch('/api/mcp/execute', {
+      const res = await adminApi('/api/mcp/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ toolName: selectedTool, args: parsedArgs })

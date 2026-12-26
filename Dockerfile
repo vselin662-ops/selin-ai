@@ -33,7 +33,7 @@ COPY --chown=node:node package.json ./
 RUN npm install --only=production
 
 COPY --chown=node:node --from=builder /app/dist ./dist
-COPY --chown=node:node --from=builder /app/index.html ./dist/index.html
+COPY --chown=node:node docs ./docs
 COPY --chown=node:node data ./data
 
 # Switch to unprivileged user

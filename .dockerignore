@@ -13,3 +13,5 @@ tests
 Dockerfile
 docker-compose.yml
 README.md
+wgcf-account.toml
+wgcf-profile.conf

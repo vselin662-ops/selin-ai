@@ -70,7 +70,6 @@ import { setPollerWebhookHandler } from "./src/auto-max-poller";
 import languageRouter from "./src/routes/language.routes";
 import securityRouter from "./src/routes/security.routes";
 import { fintechRouter } from "./src/fintech/routes";
-import yookassaWebhookRouter from "./src/routes/yookassa.webhook";
 import voiceRouter from "./src/routes/voice.routes";
 import adminRouter from "./src/routes/admin.routes";
 import { VPNService } from "./src/services/network/VPNService";
@@ -207,21 +206,6 @@ setPollerWebhookHandler(async (updateBody) => {
 export const telegramAdapter = new TelegramAdapter(agentOrchestrator);
 telegramAdapter.registerWebhook().catch((err) => logger.error("Failed to register Telegram webhook", { error: err }));
 
-// 4. MAX Messenger Webhook Endpoints
-app.post(["/api/max/webhook", "/max/webhook"], async (req, res) => {
-  try {
-    await modernMaxAdapter.handleWebhook(req, res);
-  } catch (error: any) {
-    logger.error("❌ MaxAdapter webhook error:", error);
-    return res.status(200).send("ok");
-  }
-});
-
-app.get(["/api/max/webhook", "/max/webhook"], (req, res) => {
-  logger.info("MAX webhook GET verification received");
-  return res.status(200).json({ ok: true });
-});
-
 // Telegram Webhook
 app.post('/api/telegram/webhook', async (req, res) => {
   try { await telegramAdapter.handleWebhook(req, res); }
@@ -329,35 +313,32 @@ app.use("/api", (req, res, next) => {
 
 app.post("/api/admin/login", adminLoginLimiter, adminLoginHandler);
 
+const ADMIN_PREFIXES = [
+  "/api/admin",
+  "/api/moderation",
+  "/api/knowledge",
+  "/api/security",
+  "/api/rag",
+  "/api/planner",
+  "/api/crm",
+  "/api/mcp",
+  "/api/launch",
+  "/api/calculator",
+  "/api/enterprise"
+];
+
 app.use((req, res, next) => {
-  const url = req.originalUrl;
-  
-  // Skip logic: if /api/admin/login or /api/admin/status, proceed without adminGuard
-  if (
-    url === "/api/admin/login" || 
-    url.startsWith("/api/admin/login?") || 
-    url === "/api/admin/status" || 
-    url.startsWith("/api/admin/status?") ||
-    url.startsWith("/api/admin/vpn-")
-  ) {
+  const route = req.path.toLowerCase().replace(/\/+$/, "");
+  if (route === "/api/admin/login" || route === "/api/admin/status") {
     return next();
   }
-
-  // Apply adminGuard for specified endpoints
-  if (
-    url.startsWith("/api/admin") ||
-    url.startsWith("/api/moderation") ||
-    url.startsWith("/api/knowledge") ||
-    url.startsWith("/api/security")
-  ) {
+  if (ADMIN_PREFIXES.some((prefix) => route === prefix || route.startsWith(prefix + "/"))) {
     return adminGuard(req, res, next);
   }
-
   next();
 });
 
 app.use(fintechRouter);
-app.use(yookassaWebhookRouter);
 app.use("/api", (req, res, next) => {
   if (
     req.originalUrl.startsWith("/api/max/webhook") || 
@@ -429,7 +410,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), "dist");
+    const distPath = path.join(process.cwd(), "dist", "public");
     app.use(express.static(distPath));
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));

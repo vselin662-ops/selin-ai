@@ -1,10 +1,12 @@
 import fs from "fs";
 import path from "path";
+import { compileWhere } from "./sql-where";
 
 export class PureDatabase {
   private memoryMode: boolean;
   private filePath: string;
   private tables: Map<string, Map<string, any>> = new Map();
+  private defaults: Map<string, Record<string, unknown>> = new Map();
 
   constructor(filename: string) {
     this.memoryMode = filename === ":memory:";
@@ -86,6 +88,11 @@ export class PureDatabase {
           if (!this.tables.has(tableName)) {
             this.tables.set(tableName, new Map());
           }
+          const columnDefaults: Record<string, unknown> = {};
+          for (const found of stmt.matchAll(/(\w+)\s+(?:TEXT|INTEGER|REAL|BOOLEAN|NUMERIC)\b[^,]*?\bDEFAULT\s+('[^']*'|-?\d+(?:\.\d+)?)/gi)) {
+            columnDefaults[found[1].toLowerCase()] = found[2].startsWith("'") ? found[2].slice(1, -1) : Number(found[2]);
+          }
+          this.defaults.set(tableName, columnDefaults);
         }
       } else if (upper.startsWith("DELETE FROM")) {
         const match = stmt.match(/DELETE FROM ([a-zA-Z0-9_]+)/i);
@@ -160,7 +167,7 @@ export class PureDatabase {
               const whereParams = params.slice(setParamCount);
 
               for (const [k, row] of Array.from(table.entries())) {
-                if (this.matchesWhere(row, whereClause, whereParams)) {
+                if (this.matchesWhere(tableName, row, whereClause, whereParams)) {
                   let paramIdx = 0;
                   for (const pair of setPairs) {
                     const [c, valRaw] = pair.split("=").map(x => x.trim());
@@ -194,7 +201,7 @@ export class PureDatabase {
                 table.clear();
               } else {
                 for (const [k, row] of Array.from(table.entries())) {
-                  if (this.matchesWhere(row, whereClause, params)) {
+                  if (this.matchesWhere(tableName, row, whereClause, params)) {
                     table.delete(k);
                   }
                 }
@@ -218,7 +225,7 @@ export class PureDatabase {
           if (!table) return undefined;
 
           for (const row of table.values()) {
-            if (this.matchesWhere(row, whereClause, params)) {
+            if (this.matchesWhere(tableName, row, whereClause, params)) {
               return row;
             }
           }
@@ -239,7 +246,7 @@ export class PureDatabase {
 
           let results: any[] = [];
           for (const row of table.values()) {
-            if (this.matchesWhere(row, whereClause, params)) {
+            if (this.matchesWhere(tableName, row, whereClause, params)) {
               results.push(row);
             }
           }
@@ -269,45 +276,9 @@ export class PureDatabase {
     };
   }
 
-  private matchesWhere(row: any, whereClause?: string, params: any[] = []): boolean {
+  private matchesWhere(tableName: string, row: any, whereClause?: string, params: any[] = []): boolean {
     if (!whereClause) return true;
-    const cleanWhere = whereClause.toLowerCase();
-
-    // Check status condition if present
-    if (cleanWhere.includes("status = 'pending'")) {
-      if (row.status !== 'pending') return false;
-    }
-    if (cleanWhere.includes("status = 'done'")) {
-      if (row.status !== 'done') return false;
-    }
-    
-    // key = ? AND expires > ?
-    if (cleanWhere.includes("key = ?") && cleanWhere.includes("expires > ?")) {
-      const keyMatch = String(row.key) === String(params[0]);
-      const expiresMatch = Number(row.expires || 0) > Number(params[1] || 0);
-      return keyMatch && expiresMatch;
-    }
-
-    if (cleanWhere.includes("key = ?")) {
-      return String(row.key) === String(params[0]);
-    }
-    if (cleanWhere.includes("chatid = ?") || cleanWhere.includes("chat_id = ?")) {
-      const rId = row.chatId !== undefined ? row.chatId : (row.chat_id !== undefined ? row.chat_id : row.id);
-      return String(rId) === String(params[0]);
-    }
-    if (cleanWhere.includes("active = ?")) {
-      return Number(row.active) === Number(params[0]);
-    }
-    if (cleanWhere.includes("active = 1")) {
-      return Number(row.active) === 1;
-    }
-    if (cleanWhere.includes("tenant_id = ?")) {
-      return String(row.tenant_id) === String(params[0]);
-    }
-    if (cleanWhere.includes("id = ?")) {
-      return String(row.id) === String(params[0]);
-    }
-    return true;
+    return compileWhere(whereClause)({ ...this.defaults.get(tableName), ...row }, params);
   }
 
   transaction(fn: Function) {

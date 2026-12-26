@@ -93,7 +93,6 @@ export const TerminalPanel: React.FC = () => {
     { label: 'Ollama', cmd: 'ollama list', icon: <RefreshCw className="w-3 h-3" /> },
     { label: 'App Logs', cmd: 'tail -n 50 logs/app.log', icon: <TerminalIcon className="w-3 h-3" /> },
     { label: 'Check Net', cmd: 'ping -c 4 google.com', icon: <Globe className="w-3 h-3 text-blue-400" /> },
-    { label: 'Update Core', cmd: 'cd /services/selin-ai && sudo git pull origin main && sudo docker compose build --no-cache selin-ai && sudo docker compose up -d selin-ai', icon: <RefreshCw className="w-3 h-3 text-emerald-400" /> },
   ];
 
   return (

@@ -23,113 +23,56 @@ export async function sendMaxNotification(chatId: string | number, message: stri
   return false;
 }
 
-// POST /api/yookassa/webhook
-fintechRouter.post("/api/yookassa/webhook", async (req: Request, res: Response) => {
+fintechRouter.post(["/api/yookassa/webhook", "/api/payments/yookassa/webhook"], async (req: Request, res: Response) => {
   try {
     const shopId = process.env.YOOKASSA_SHOP_ID;
     const secretKey = process.env.YOOKASSA_SECRET_KEY || process.env.YOOKASSA_SECRET;
-
-    // 1. Verify Basic Auth if keys are configured
-    if (shopId && secretKey) {
-      const expectedHeader = "Basic " + Buffer.from(`${shopId}:${secretKey}`).toString("base64");
-      const authHeader = req.headers.authorization;
-      if (!authHeader || authHeader !== expectedHeader) {
-        logger.warn("🚫 [YooKassa] webhook without valid auth");
-        return res.status(403).send("Forbidden");
-      }
+    if (!shopId || !secretKey) {
+      logger.warn("🚫 [YooKassa] webhook rejected: shop keys are not configured");
+      return res.status(503).send("Payments are not configured");
     }
 
-    const body = req.body || {};
-    const event = body.event || body.type;
-    const paymentId = body.object?.id;
-
-    // 2. Automated mode check and idempotency
-    if (shopId && secretKey && paymentId) {
-      const basicAuth = Buffer.from(`${shopId}:${secretKey}`).toString("base64");
-      const check = await fetch('https://api.yookassa.ru/v3/payments/' + paymentId, {
-        headers: { 'Authorization': 'Basic ' + basicAuth },
-        signal: AbortSignal.timeout(10000)
-      });
-
-      if (!check.ok) {
-        logger.warn('🚨 [Pay] проверка платежа не прошла');
-        return res.status(200).send('OK');
-      }
-
-      const pdata: any = await check.json();
-      const pStatus = pdata.status;
-
-      if (pStatus !== 'succeeded') {
-        return res.status(200).send('OK');
-      }
-
-      // Idempotency check:
-      const { queryGet, queryRun } = await import("../database/sessions.db");
-      const alreadyProcessed = await queryGet<any>(
-        "SELECT payment_id FROM processed_payments WHERE payment_id = ?",
-        [paymentId]
-      );
-
-      if (alreadyProcessed) {
-        logger.info(`♻️ [YooKassa] duplicate ignored: ${paymentId}`);
-        return res.status(200).send("OK");
-      }
-
-      const metadata = pdata.metadata || {};
-      const realChatId = metadata.chat_id || metadata.chatId;
-      const realPlan = metadata.plan || "plan";
-
-      if (realChatId) {
-        await queryRun(
-          "INSERT INTO processed_payments (payment_id, processed_at) VALUES (?, ?)",
-          [paymentId, new Date().toISOString()]
-        );
-
-        activateSubscription(realChatId, realPlan, 30);
-        await sendMaxNotification(realChatId, 'Оплата подтверждена! Тариф активен 30 дней.');
-      }
-    } else {
-      // Manual fallback if YooKassa keys not configured
-      const metadata = body.object?.metadata || body.metadata || {};
-      const chatId = metadata.chat_id || metadata.chatId;
-      const plan = metadata.plan || "plan";
-
-      if (chatId && (event === "payment.succeeded" || event === "payment.waiting_for_capture")) {
-        activateSubscription(chatId, plan, 30);
-        await sendMaxNotification(chatId, 'Оплата подтверждена! Тариф активен 30 дней.');
-      }
+    const paymentId = req.body?.object?.id;
+    if (typeof paymentId !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(paymentId)) {
+      return res.status(400).send("Bad request");
     }
+
+    const check = await fetch('https://api.yookassa.ru/v3/payments/' + paymentId, {
+      headers: { 'Authorization': 'Basic ' + Buffer.from(`${shopId}:${secretKey}`).toString("base64") },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!check.ok) {
+      logger.warn('🚨 [Pay] проверка платежа не прошла');
+      return res.status(502).send('Verification failed');
+    }
+
+    const payment: any = await check.json();
+    const chatId = payment.metadata?.chat_id || payment.metadata?.chatId;
+    if (payment.status !== 'succeeded' || !chatId) {
+      return res.status(200).send('OK');
+    }
+
+    const { queryGet, queryRun } = await import("../database/sessions.db");
+    const alreadyProcessed = await queryGet<any>(
+      "SELECT payment_id FROM processed_payments WHERE payment_id = ?",
+      [paymentId]
+    );
+    if (alreadyProcessed) {
+      logger.info(`♻️ [YooKassa] duplicate ignored: ${paymentId}`);
+      return res.status(200).send("OK");
+    }
+
+    await queryRun(
+      "INSERT INTO processed_payments (payment_id, processed_at) VALUES (?, ?)",
+      [paymentId, new Date().toISOString()]
+    );
+    activateSubscription(chatId, payment.metadata?.plan || "plan", 30);
+    await sendMaxNotification(chatId, 'Оплата подтверждена! Тариф активен 30 дней.');
+    return res.status(200).send("OK");
   } catch (err: any) {
     logger.error(`❌ [Fintech] Ошибка в webhook ЮKassa: ${err?.message || err}`);
+    return res.status(500).send("Error");
   }
-
-  // ВСЕГДА 200 OK
-  return res.status(200).send("OK");
-});
-
-// POST /api/robokassa/webhook (заглушка под цифровой рубль)
-fintechRouter.post("/api/robokassa/webhook", async (req: Request, res: Response) => {
-  try {
-    const data = { ...req.query, ...req.body };
-    const invId = data.InvId || data.inv_id || data.invId;
-    const chatId = data.shp_chat_id || data.shp_chatId || data.chat_id || data.chatId;
-    const plan = data.shp_plan || data.plan || "plan";
-
-    if (chatId) {
-      activateSubscription(chatId, plan, 30);
-      await sendMaxNotification(chatId, "Оплата подтверждена! Тариф активен 30 дней.");
-    }
-
-    logger.info(`💎 [DigitalRuble] подтверждено ${invId || chatId || ""}`);
-    if (invId) {
-      return res.status(200).send(`OK${invId}`);
-    }
-  } catch (err: any) {
-    logger.error(`❌ [Fintech] Ошибка в webhook Robokassa: ${err?.message || err}`);
-  }
-
-  // ВСЕГДА 200 OK
-  return res.status(200).send("OK");
 });
 
 // GET /api/payments/status?chat_id=
