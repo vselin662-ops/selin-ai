@@ -27,12 +27,11 @@ class SelinTunnelEngine {
         return { success: false, error: 'Database not initialized' };
       }
 
-      let client: any = null;
-      if (password) {
-        client = sqliteDb.prepare('SELECT id, client_name, username, plan, status FROM vpn_clients WHERE username = ? AND password = ?').get(username, password);
-      } else {
-        client = sqliteDb.prepare('SELECT id, client_name, username, plan, status FROM vpn_clients WHERE username = ?').get(username);
+      if (!password) {
+        return { success: false, error: 'Invalid credentials' };
       }
+
+      const client: any = sqliteDb.prepare('SELECT id, client_name, username, plan, status FROM vpn_clients WHERE username = ? AND password = ?').get(username, password);
 
       if (!client) {
         return { success: false, error: 'Invalid credentials' };

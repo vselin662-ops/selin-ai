@@ -91,12 +91,13 @@ export class RAGSystem {
   /**
    * Векторный и гибридный поиск по базе знаний (Cosine similarity + keyword overlap)
    */
-  public async search(query: string, limit: number = 5, minScore: number = 0.25): Promise<Array<{ document: RAGDocument; score: number }>> {
+  public async search(query: string, limit: number = 5, minScore: number = 0.25, chatId?: string): Promise<Array<{ document: RAGDocument; score: number }>> {
     const queryVec = this.embedText(query);
     const queryKeywords = new Set(this.extractKeywords(query));
     const results: Array<{ document: RAGDocument; score: number }> = [];
 
     for (const doc of this.documents.values()) {
+      if (chatId !== undefined && doc.chatId !== chatId) continue;
       const cosSim = this.cosineSimilarity(queryVec, doc.vector);
       
       // Keyword overlap boost
@@ -472,7 +473,7 @@ export class MemorySystem {
   public async recall(chatId: string, query: string): Promise<string> {
     if (!this.rag) return '';
 
-    const results = await this.rag.search(query, 4, this.config.similarityThreshold);
+    const results = await this.rag.search(query, 4, this.config.similarityThreshold, chatId);
     if (results.length === 0) return '';
 
     // Обновляем метрики повторения (Spaced Repetition) для найденных документов

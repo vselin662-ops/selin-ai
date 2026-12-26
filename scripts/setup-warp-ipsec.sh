@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+: "${WARP_PRIVATE_KEY:?Set WARP_PRIVATE_KEY}"
 
 echo "🚀 [Selin AI] Активация нативного обхода ТСПУ по IPSec-порту 500..."
 
@@ -66,7 +67,7 @@ cat <<EOF > "$CONFIG_PATH"
       "tag": "warp-ipsec",
       "settings": {
         "kernelMode": false,
-        "secretKey": "iJYh94p+RHyJ7qz5K9jMpQac5o5Xek4ABnk4pEyC5lQ=",
+        "secretKey": "${WARP_PRIVATE_KEY}",
         "address": [
           "172.16.0.2/32"
         ],

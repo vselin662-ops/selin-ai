@@ -2,7 +2,7 @@ import { Router } from "express";
 import crypto from "crypto";
 import * as pdf from "pdf-parse";
 import mammoth from "mammoth";
-import { exec } from "child_process";
+import { exec, execFile } from "child_process";
 import { promisify } from "util";
 import { sqliteDb } from "../../db";
 import { SSHService } from "../services/SSHService";
@@ -11,6 +11,7 @@ import { VPNService } from "../services/network/VPNService";
 import { selinTunnelEngine } from "../services/network/SelinTunnelEngine";
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 import {
   getCompanyConfig,
   saveCompanyConfig,
@@ -342,7 +343,25 @@ adminRouter.post(["/max/send-message", "/telegram/send-message"], async (req, re
   return res.json({ success: true });
 });
 
-// 10. Admin Terminal (System Commands)
+const TERMINAL_COMMANDS: Record<string, string[]> = Object.fromEntries(
+  [
+    "ls",
+    "pwd",
+    "uptime",
+    "free -m",
+    "df -h",
+    "date",
+    "uname -a",
+    "docker ps",
+    "docker stats --no-stream",
+    "ollama list",
+    "git status",
+    "tail -n 50 logs/app.log",
+    "tail -n 50 logs/error.log",
+    "ping -c 4 google.com"
+  ].map((line) => [line, line.split(" ")])
+);
+
 adminRouter.get("/admin/terminal/status", (req, res) => {
   return res.json({
     configured: SSHService.isConfigured(),
@@ -359,33 +378,19 @@ adminRouter.post("/admin/terminal", async (req, res) => {
 
   if (!command) return res.status(400).json({ error: "Command is required" });
 
-  // Список разрешенных безопасных команд или их префиксов
-  const allowedCommands = [
-    'ls', 'pwd', 'uptime', 'free', 'df', 'docker ps', 'docker stats', 
-    'ollama list', 'git status', 'uname', 'date', 'ps aux | grep selin',
-    'tail -n 50 logs/app.log', 'tail -n 50 logs/error.log',
-    'cd /services/selin-ai && sudo git pull',
-    'sudo git pull',
-    'sudo docker compose',
-    'curl', 'ping -c 4', 'nslookup', 'wget'
-  ];
+  const spec = typeof command === "string" && Object.hasOwn(TERMINAL_COMMANDS, command) ? TERMINAL_COMMANDS[command] : undefined;
 
-  const isAllowed = allowedCommands.some(c => command.startsWith(c));
-  
-  // Дополнительная проверка на опасные символы (блокируем ; , < , > , $ , | )
-  const isDangerous = /[;><$]/.test(command) || (command.includes('|') && !command.includes('grep'));
-  
-  if (!isAllowed && isDangerous) {
+  if (!spec) {
     await SecurityAuditService.logEvent({
       chatId,
       action: 'TERMINAL_COMMAND_BLOCKED',
-      command,
+      command: String(command),
       ip,
       status: 'blocked',
-      details: 'Attempted dangerous or unsupported command'
+      details: 'Command is not in the allowlist'
     });
-    logger.warn(`🛑 [Terminal] Blocked dangerous/unsupported command: ${command}`);
-    return res.status(403).json({ error: "Command not allowed for safety reasons" });
+    logger.warn(`🛑 [Terminal] Blocked command: ${command}`);
+    return res.status(403).json({ error: `Разрешены только команды: ${Object.keys(TERMINAL_COMMANDS).join(", ")}` });
   }
 
   try {
@@ -411,7 +416,7 @@ adminRouter.post("/admin/terminal", async (req, res) => {
       });
     }
 
-    const { stdout, stderr } = await execAsync(command, { timeout: 300000 });
+    const { stdout, stderr } = await execFileAsync(spec[0], spec.slice(1), { timeout: 30000 });
     return res.json({
       stdout: stdout || "",
       stderr: stderr || "",

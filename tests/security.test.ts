@@ -164,7 +164,8 @@ describe("Security & Component Tests", () => {
   });
 
   it("12. AdminGuard: validates JWT tokens on protected routes", () => {
-    const secret = process.env.JWT_SECRET || "selin-admin-token-secret-key";
+    const secret = "test-secret";
+    process.env.JWT_SECRET = secret;
 
     // 1. Missing header -> 401
     let unauthCode = 0;

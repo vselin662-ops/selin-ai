@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { GlassPanel } from './GlassPanel';
 import { Check, X, Rocket, AlertCircle, RefreshCw, Zap } from 'lucide-react';
+import { adminApi } from '../lib/adminApi';
 
 interface ReadinessState {
   kb_ready: boolean;
@@ -57,7 +58,7 @@ export const LaunchModal: React.FC<LaunchModalProps> = ({
   const handleLaunch = async () => {
     setLaunching(true);
     try {
-      const res = await fetch('/api/launch', { method: 'POST' });
+      const res = await adminApi('/api/launch', { method: 'POST' });
       if (res.ok) {
         setIsLiveSuccess(true);
         if (readiness) {

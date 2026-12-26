@@ -5,6 +5,7 @@ import { AgentOrchestrator } from '../core/AgentOrchestrator';
 import { MessageContext, ChannelType } from '../core/types';
 import { stripMarkdown } from '../core/LLMService';
 import { spawn } from 'child_process';
+import { createHash } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -18,7 +19,7 @@ export class TelegramAdapter {
 
   constructor(orchestrator: AgentOrchestrator) {
     this.token = process.env.TELEGRAM_BOT_TOKEN || '';
-    this.webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+    this.webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET || createHash('sha256').update(`webhook:${this.token}`).digest('hex');
     this.orchestrator = orchestrator;
     this.baseUrl = `https://api.telegram.org/bot${this.token}`;
     logger.info(`[Telegram] env check token=${Boolean(this.token)} secret=${Boolean(this.webhookSecret)} public=${process.env.PUBLIC_URL || 'none'}`);
@@ -56,11 +57,8 @@ export class TelegramAdapter {
   }
 
   async handleWebhook(req: any, res: any): Promise<void> {
-    if (this.webhookSecret) {
-      const secret = req.headers['x-telegram-bot-api-secret-token'];
-      if (secret !== this.webhookSecret) {
-        return res.status(403).json({ error: 'Forbidden' });
-      }
+    if (!this.token || req.headers['x-telegram-bot-api-secret-token'] !== this.webhookSecret) {
+      return res.status(403).json({ error: 'Forbidden' });
     }
     try {
       const update = req.body;
